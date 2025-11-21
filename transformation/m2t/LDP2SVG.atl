@@ -1,0 +1,229 @@
+-- ============================================
+-- TRANSFORMATION LDP TO SVG (ATL Query)
+-- Génération d'un fichier SVG à partir d'un modèle LDP
+-- Inspiré du code Java XMItoSVG
+-- ============================================
+
+query LDP2SVG = LDP!processus.allInstances()->
+	collect(p | p.generateCompleteSVG().writeTo('XMItoSVG/output/processusATLQUERY.svg'));
+
+-- ============================================
+-- CONFIGURATION SVG (Optimisée pour horizontal)
+-- ============================================
+
+helper def: SVG_WIDTH : Integer = 1600;
+helper def: SVG_HEIGHT : Integer = 400;
+helper def: ACTIVITY_WIDTH : Integer = 100;
+helper def: ACTIVITY_HEIGHT : Integer = 50;
+helper def: START_X : Integer = 100;
+helper def: START_Y : Integer = 200;
+helper def: HORIZONTAL_SPACING : Integer = 160;
+helper def: CIRCLE_RADIUS : Integer = 25;
+helper def: RECT_RADIUS : Integer = 10;
+
+-- Couleurs modernes et distinctives
+helper def: COLOR_ACTIVITY : String = '#6366F1';
+helper def: COLOR_START : String = '#10B981';
+helper def: COLOR_END : String = '#EF4444';
+helper def: COLOR_BORDER : String = '#1F2937';
+helper def: COLOR_TEXT : String = '#FFFFFF';
+helper def: COLOR_ARROW : String = '#8B5CF6';
+helper def: COLOR_BACKGROUND : String = '#F3F4F6';
+
+-- ============================================
+-- GÉNÉRATION DE L'EN-TÊTE SVG
+-- ============================================
+
+helper context LDP!processus def: generateSVGHeader() : String =
+	'<?xml version="1.0" encoding="UTF-8"?>\n' +
+	'<svg xmlns="http://www.w3.org/2000/svg" width="' + 
+	thisModule.SVG_WIDTH.toString() + '" height="' + 
+	thisModule.SVG_HEIGHT.toString() + '">\n' +
+	'  <defs>\n' +
+	'    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">\n' +
+	'      <path d="M0,0 L0,6 L9,3 z" fill="' + thisModule.COLOR_ARROW + '"/>\n' +
+	'    </marker>\n' +
+	'  </defs>\n' +
+	'  <style>\n' +
+	'    .text { font-family: Arial; font-size: 14px; }\n' +
+	'  </style>\n\n';
+
+-- ============================================
+-- CALCUL DES POSITIONS (Index-based)
+-- ============================================
+
+helper context LDP!Activite def: getIndex() : Integer =
+	let allActivities : Sequence(LDP!Activite) = 
+		LDP!Activite.allInstances()->asSequence() in
+	let firstActivity : LDP!Activite = 
+		allActivities->select(a | a.precedente.oclIsUndefined())->first() in
+	self.getIndexFromStart(firstActivity, 0);
+
+helper context LDP!Activite def: getIndexFromStart(current : LDP!Activite, index : Integer) : Integer =
+	if self = current then
+		index
+	else if current.suivante.oclIsUndefined() then
+		-1
+	else
+		self.getIndexFromStart(current.suivante, index + 1)
+	endif endif;
+
+-- Position X basée sur l'index (Début=0, Activités=1+, Fin=dernier)
+helper context LDP!Activite def: getCenterX() : Integer =
+	thisModule.START_X + ((self.getIndex() + 1) * thisModule.HORIZONTAL_SPACING);
+
+helper context LDP!Activite def: getCenterY() : Integer =
+	thisModule.START_Y;
+
+helper context LDP!Activite def: getLeftX() : Integer =
+	self.getCenterX() - (thisModule.ACTIVITY_WIDTH / 2);
+
+helper context LDP!Activite def: getRightX() : Integer =
+	self.getCenterX() + (thisModule.ACTIVITY_WIDTH / 2);
+
+helper context LDP!Activite def: getTopY() : Integer =
+	self.getCenterY() - (thisModule.ACTIVITY_HEIGHT / 2);
+
+-- ============================================
+-- GÉNÉRATION DU DÉBUT (CERCLE VERT)
+-- ============================================
+
+helper context LDP!processus def: generateDebut() : String =
+	let x : Integer = thisModule.START_X in
+	let y : Integer = thisModule.START_Y in
+	'  <!-- Début du processus -->\n' +
+	'  <circle cx="' + x.toString() + '" cy="' + y.toString() + '" ' +
+	'r="' + thisModule.CIRCLE_RADIUS.toString() + '" ' +
+	'fill="' + thisModule.COLOR_START + '" ' +
+	'stroke="' + thisModule.COLOR_BORDER + '"/>\n' +
+	'  <text class="text" x="' + x.toString() + '" y="' + (y + 5).toString() + '" ' +
+	'text-anchor="middle">Debut</text>\n\n';
+
+-- ============================================
+-- GÉNÉRATION DE LA FIN (CERCLE ROUGE)
+-- ============================================
+
+helper context LDP!processus def: generateFin() : String =
+	let nbActivites : Integer = self.activites->size() in
+	let x : Integer = thisModule.START_X + ((nbActivites + 1) * thisModule.HORIZONTAL_SPACING) in
+	let y : Integer = thisModule.START_Y in
+	'  <!-- Fin du processus -->\n' +
+	'  <circle cx="' + x.toString() + '" cy="' + y.toString() + '" ' +
+	'r="' + thisModule.CIRCLE_RADIUS.toString() + '" ' +
+	'fill="' + thisModule.COLOR_END + '" ' +
+	'stroke="' + thisModule.COLOR_BORDER + '"/>\n' +
+	'  <text class="text" x="' + x.toString() + '" y="' + (y + 5).toString() + '" ' +
+	'text-anchor="middle">Fin</text>\n\n';
+
+-- ============================================
+-- GÉNÉRATION D'UNE ACTIVITÉ (RECTANGLE)
+-- ============================================
+
+helper context LDP!Activite def: generateActivity() : String =
+	let centerX : Integer = self.getCenterX() in
+	let centerY : Integer = self.getCenterY() in
+	let leftX : Integer = self.getLeftX() in
+	let topY : Integer = self.getTopY() in
+	let label : String = 'Activite ' + self.nom in
+	'  <!-- Activité: ' + self.nom + ' -->\n' +
+	'  <rect x="' + leftX.toString() + '" y="' + topY.toString() + '" ' +
+	'width="' + thisModule.ACTIVITY_WIDTH.toString() + '" ' +
+	'height="' + thisModule.ACTIVITY_HEIGHT.toString() + '" ' +
+	'fill="' + thisModule.COLOR_ACTIVITY + '" ' +
+	'stroke="' + thisModule.COLOR_BORDER + '" ' +
+	'rx="' + thisModule.RECT_RADIUS.toString() + '"/>\n' +
+	'  <text class="text" x="' + centerX.toString() + '" y="' + (centerY + 5).toString() + '" ' +
+	'text-anchor="middle">' + label + '</text>\n\n';
+
+-- ============================================
+-- GÉNÉRATION DES ACTIVITÉS (ORDRE)
+-- ============================================
+
+helper context LDP!processus def: generateActivities() : String =
+	'  <!-- Activités -->\n' +
+	self.getOrderedActivites()->iterate(a; acc : String = '' |
+		acc + a.generateActivity()
+	);
+
+-- Helper pour obtenir les activités dans l'ordre
+helper context LDP!processus def: getOrderedActivites() : Sequence(LDP!Activite) =
+	let firstActivity : LDP!Activite = 
+		self.activites->select(a | a.precedente.oclIsUndefined())->first() in
+	self.buildSequence(firstActivity);
+
+helper context LDP!processus def: buildSequence(current : LDP!Activite) : Sequence(LDP!Activite) =
+	if current.oclIsUndefined() then
+		Sequence{}
+	else
+		Sequence{current}->union(self.buildSequence(current.suivante))
+	endif;
+
+-- ============================================
+-- GÉNÉRATION DES FLÈCHES
+-- ============================================
+
+-- Flèche: Début -> Première Activité
+helper context LDP!processus def: generateArrowFromDebut() : String =
+	let debutX : Integer = thisModule.START_X + thisModule.CIRCLE_RADIUS in
+	let y : Integer = thisModule.START_Y in
+	let firstActivity : LDP!Activite = 
+		self.activites->select(a | a.precedente.oclIsUndefined())->first() in
+	let targetX : Integer = firstActivity.getLeftX() in
+	'  <!-- Flèche: Début -> Première Activité -->\n' +
+	'  <line x1="' + debutX.toString() + '" y1="' + y.toString() + '" ' +
+	'x2="' + targetX.toString() + '" y2="' + y.toString() + '" ' +
+	'stroke="' + thisModule.COLOR_ARROW + '" stroke-width="1.5" marker-end="url(#arrow)"/>\n\n';
+
+-- Flèche: Activité -> Activité suivante
+helper context LDP!Activite def: generateArrowToNext() : String =
+	if self.suivante.oclIsUndefined() then
+		''
+	else
+		let x1 : Integer = self.getRightX() in
+		let y : Integer = self.getCenterY() in
+		let x2 : Integer = self.suivante.getLeftX() in
+		'  <line x1="' + x1.toString() + '" y1="' + y.toString() + '" ' +
+		'x2="' + x2.toString() + '" y2="' + y.toString() + '" ' +
+		'stroke="' + thisModule.COLOR_ARROW + '" stroke-width="1.5" marker-end="url(#arrow)"/>\n'
+	endif;
+
+-- Flèche: Dernière Activité -> Fin
+helper context LDP!processus def: generateArrowToFin() : String =
+	let lastActivity : LDP!Activite = 
+		self.activites->select(a | a.suivante.oclIsUndefined())->first() in
+	let x1 : Integer = lastActivity.getRightX() in
+	let y : Integer = thisModule.START_Y in
+	let nbActivites : Integer = self.activites->size() in
+	let finX : Integer = thisModule.START_X + ((nbActivites + 1) * thisModule.HORIZONTAL_SPACING) - thisModule.CIRCLE_RADIUS in
+	'  <!-- Flèche: Dernière Activité -> Fin -->\n' +
+	'  <line x1="' + x1.toString() + '" y1="' + y.toString() + '" ' +
+	'x2="' + finX.toString() + '" y2="' + y.toString() + '" ' +
+	'stroke="' + thisModule.COLOR_ARROW + '" stroke-width="1.5" marker-end="url(#arrow)"/>\n\n';
+
+-- Toutes les flèches
+helper context LDP!processus def: generateAllArrows() : String =
+	'  <!-- Flèches de transition -->\n' +
+	self.generateArrowFromDebut() +
+	self.getOrderedActivites()->iterate(a; acc : String = '' |
+		acc + a.generateArrowToNext()
+	) +
+	self.generateArrowToFin();
+
+-- ============================================
+-- GÉNÉRATION DU PIED DE PAGE SVG
+-- ============================================
+
+helper context LDP!processus def: generateSVGFooter() : String =
+	'</svg>';
+
+-- ============================================
+-- GÉNÉRATION DU FICHIER SVG COMPLET
+-- ============================================
+
+helper context LDP!processus def: generateCompleteSVG() : String =
+	self.generateSVGHeader() +
+	self.generateDebut() +
+	self.generateActivities() +
+	self.generateFin() +
+	self.generateAllArrows() +
+	self.generateSVGFooter();

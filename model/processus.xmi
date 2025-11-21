@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LDP:processus
+    xmi:version="2.0"
+    xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:LDP="platform:/resource/TP1/model/LDP.ecore">
+  <activites
+      nom="1"
+      suivante="//@activites.1"/>
+  <activites
+      nom="2"
+      suivante="//@activites.2"
+      precedente="//@activites.0"/>
+  <activites
+      nom="3"
+      precedente="//@activites.1"/>
+  <debut reference="//@activites.0"/>
+  <fin reference="//@activites.2"/>
+</LDP:processus>
